@@ -327,6 +327,8 @@ class NarrativeResponse(BaseModel):
     Response from POST /api/generate-narrative
     Streamed section by section via SSE
     """
+    model_config = {"protected_namespaces": ()}
+
     repo_name: str
     sections: list[NarrativeSection]
     total_tokens_used: int = 0
