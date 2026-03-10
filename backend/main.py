@@ -102,12 +102,12 @@ async def health_check():
 
 
 # These will be uncommented as we build each router in later stages:
-# from routers.ingest import router as ingest_router
-# from routers.analyze import router as analyze_router
-# from routers.narrative import router as narrative_router
-# app.include_router(ingest_router, prefix="/api", tags=["Ingest"])
-# app.include_router(analyze_router, prefix="/api", tags=["Analyze"])
-# app.include_router(narrative_router, prefix="/api", tags=["Narrative"])
+from routers.ingest import router as ingest_router
+from routers.analyze import router as analyze_router
+from routers.narrative import router as narrative_router
+app.include_router(ingest_router, prefix="/api", tags=["Ingest"])
+app.include_router(analyze_router, prefix="/api", tags=["Analyze"])
+app.include_router(narrative_router, prefix="/api", tags=["Narrative"])
 
 
 # ── Entry Point ───────────────────────────────────────────────────────────────
