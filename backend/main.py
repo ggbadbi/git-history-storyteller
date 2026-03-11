@@ -13,7 +13,8 @@ from config import (
     HOST,
     PORT,
     TEMP_DIR,
-    validate_config
+    validate_config,
+    GROQ_API_KEY
 )
 from utils.logger import get_logger
 from utils.repo_cleaner import ensure_temp_dir

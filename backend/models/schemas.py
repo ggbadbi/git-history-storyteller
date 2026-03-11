@@ -172,7 +172,7 @@ class DevelopmentPhase(BaseModel):
     A logical period in the repo's lifecycle.
     Detected by phase_detector.py using commit density + type patterns.
     """
-    phase_id: int
+    phase_id: str
     name: str                           # e.g. "Rapid Feature Expansion"
     start_date: datetime
     end_date: datetime
@@ -247,7 +247,7 @@ class TimelineEvent(BaseModel):
     description: str
     color: str = "#58a6ff"             # Hex color for D3 node rendering
     commit_sha: Optional[str] = None
-    phase_id: Optional[int] = None
+    phase_id: Optional[str] = None
 
 
 class CommitTypeDistribution(BaseModel):

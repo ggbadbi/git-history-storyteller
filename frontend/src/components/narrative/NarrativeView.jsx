@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import useAnalysisStore from '../../store/analysisStore'
 import useSSEStream from '../../hooks/useSSEStream'
 import SectionCard from './SectionCard'
@@ -28,14 +28,14 @@ function parseSections(narrativeText) {
 export default function NarrativeView({ repoName }) {
   const { narrative, narrativeStreaming, analysisData } = useAnalysisStore()
   const { startStream } = useSSEStream()
-  const [started, setStarted] = useState(false)
+  const hasStarted = useRef(false)
 
   useEffect(() => {
-    if (analysisData && !started && !narrative) {
-      setStarted(true)
+    if (analysisData && !hasStarted.current && !narrative) {
+      hasStarted.current = true
       startStream(repoName)
     }
-  }, [analysisData])
+  }, [])
 
   const sections = parseSections(narrative)
 
@@ -64,8 +64,7 @@ export default function NarrativeView({ repoName }) {
         </div>
 
         {/* Loading skeleton */}
-        {!narrative && !narrativeStreaming && <SkeletonLoader lines={8} />}
-        {!narrative && narrativeStreaming && <SkeletonLoader lines={8} />}
+        {!narrative && <SkeletonLoader lines={8} />}
 
         {/* Sections */}
         {sections.length > 0

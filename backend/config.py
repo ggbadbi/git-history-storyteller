@@ -13,17 +13,17 @@ load_dotenv(ENV_FILE)
 
 # ── HuggingFace AI Settings ──────────────────────────────────────────────────
 # Your HuggingFace API key - get free key at https://huggingface.co/settings/tokens
-HF_API_KEY: str = os.getenv("HF_API_KEY", "")
+GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
 
 # Model to use for narrative generation
 # Mistral-7B-Instruct-v0.3 = best free model for instruction following + long text
-HF_MODEL_ID: str = os.getenv(
+_MODEL_ID: str = os.getenv(
     "HF_MODEL_ID",
     "mistralai/Mistral-7B-Instruct-v0.3"
 )
 
 # HuggingFace Inference API base URL
-HF_API_URL: str = f"https://api-inference.huggingface.co/models/{HF_MODEL_ID}"
+HF_API_URL: str = f""
 
 # ── Repository Processing Settings ───────────────────────────────────────────
 # Where PyDriller clones repos temporarily on Windows
@@ -67,12 +67,8 @@ def validate_config() -> list[str]:
     """
     errors = []
 
-    if not HF_API_KEY:
-        errors.append(
-            "HF_API_KEY is not set. "
-            "Get a free key at https://huggingface.co/settings/tokens "
-            "and add it to your .env file."
-        )
+    if  not GROQ_API_KEY :
+        errors.append("r GROQ_API_KEY is not set.")
 
     if not Path(TEMP_DIR).exists():
         try:
