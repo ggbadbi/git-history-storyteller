@@ -19,13 +19,29 @@ export default function Navbar({ repoName }) {
       top: 0,
       zIndex: 100,
     }}>
-      <button onClick={handleHome} style={{
-        background: 'none', border: 'none', cursor: 'pointer',
-        color: '#58a6ff', fontFamily: 'monospace', fontSize: '1rem',
-        fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem'
-      }}>
-        ← Git History Storyteller
-      </button>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+        <button onClick={handleHome} style={{
+          background: 'none', border: 'none', cursor: 'pointer',
+          color: '#58a6ff', fontFamily: 'monospace', fontSize: '1rem',
+          fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem'
+        }}>
+          ← Git History Storyteller
+        </button>
+
+        <button
+          onClick={() => navigate('/compare')}
+          style={{
+            background: 'none', border: '1px solid #30363d',
+            color: '#8b949e', padding: '0.3rem 0.75rem',
+            borderRadius: '6px', cursor: 'pointer', fontSize: '0.8rem',
+            transition: 'all 0.2s',
+          }}
+          onMouseEnter={e => { e.currentTarget.style.borderColor = '#f0883e'; e.currentTarget.style.color = '#f0883e' }}
+          onMouseLeave={e => { e.currentTarget.style.borderColor = '#30363d'; e.currentTarget.style.color = '#8b949e' }}
+        >
+          ⚖️ Compare
+        </button>
+      </div>
 
       {repoName && (
         <span style={{
@@ -39,4 +55,4 @@ export default function Navbar({ repoName }) {
       )}
     </nav>
   )
-}   
+}

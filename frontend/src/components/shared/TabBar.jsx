@@ -1,39 +1,46 @@
-const TABS = [
-  { id: 'story',        label: '📖 The Story' },
-  { id: 'timeline',     label: '🗓️ Timeline' },
-  { id: 'analytics',    label: '📊 Analytics' },
-  { id: 'contributors', label: '👥 Contributors' },
-]
-
+// frontend/src/components/shared/TabBar.jsx — Stage 14 with animated underline
 export default function TabBar({ activeTab, onTabChange }) {
+  const tabs = [
+    { id: 'story',        label: 'The Story',    icon: '📖' },
+    { id: 'timeline',     label: 'Timeline',     icon: '📅' },
+    { id: 'analytics',    label: 'Analytics',    icon: '📊' },
+    { id: 'contributors', label: 'Contributors', icon: '👥' },
+  ]
+
   return (
     <div style={{
-      display: 'flex',
-      borderBottom: '1px solid #30363d',
       background: '#161b22',
+      borderBottom: '1px solid #30363d',
       padding: '0 1.5rem',
+      display: 'flex',
+      gap: '0',
       overflowX: 'auto',
+      scrollbarWidth: 'none',
     }}>
-      {TABS.map(tab => (
+      {tabs.map(tab => (
         <button
           key={tab.id}
           onClick={() => onTabChange(tab.id)}
+          className={`tab-item${activeTab === tab.id ? ' active' : ''}`}
           style={{
             background: 'none',
             border: 'none',
-            borderBottom: activeTab === tab.id
-              ? '2px solid #58a6ff'
-              : '2px solid transparent',
             color: activeTab === tab.id ? '#e6edf3' : '#8b949e',
-            padding: '1rem 1.25rem',
+            padding: '0.875rem 1rem',
             cursor: 'pointer',
-            fontSize: '0.9rem',
+            fontSize: '0.875rem',
             fontWeight: activeTab === tab.id ? 600 : 400,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.4rem',
             whiteSpace: 'nowrap',
-            transition: 'all 0.2s',
+            transition: 'color 0.2s',
           }}
+          onMouseEnter={e => { if (activeTab !== tab.id) e.currentTarget.style.color = '#c9d1d9' }}
+          onMouseLeave={e => { if (activeTab !== tab.id) e.currentTarget.style.color = '#8b949e' }}
         >
-          {tab.label}
+          <span style={{ fontSize: '0.9rem' }}>{tab.icon}</span>
+          <span className="hide-sm">{tab.label}</span>
         </button>
       ))}
     </div>

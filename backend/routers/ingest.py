@@ -1,37 +1,30 @@
 # backend/routers/ingest.py
-# HTTP router for POST /api/ingest
-# Receives repo URL, calls pydriller_service, returns extracted data.
-
 from fastapi import APIRouter, HTTPException
-from models.schemas import IngestRequest, IngestResponse, ErrorResponse
-from services.pydriller_service import extract_repo_data
+from fastapi.responses import JSONResponse
+from models.schemas import IngestRequest
+from services.pydriller_service import extract_commits, get_repo_name
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
-
 router = APIRouter()
 
 
-@router.post(
-    "/ingest",
-    response_model=IngestResponse,
-    summary="Extract Git repository data",
-    description="Clones a public Git repository and extracts full commit history using PyDriller."
-)
+@router.post("/ingest", summary="Extract Git repository data")
 async def ingest_repository(request: IngestRequest):
-    """
-    Accepts a public repo URL and returns all extracted commit data.
-    This is the first step - call this before /analyze or /generate-narrative.
-    """
     logger.info(f"Ingest request received for: {request.repo_url}")
 
     try:
-        result = extract_repo_data(request.repo_url)
-        logger.info(
-            f"Ingest complete for {result.repo_name}: "
-            f"{result.total_commits} commits"
-        )
-        return result
+        commits = extract_commits(request.repo_url)
+        repo_name = get_repo_name(request.repo_url)
+
+        logger.info(f"Ingest complete for {repo_name}: {len(commits)} commits")
+
+        return JSONResponse({
+            "repo_name": repo_name,
+            "repo_url": request.repo_url,
+            "total_commits": len(commits),
+            "commits": commits,
+        })
 
     except ValueError as e:
         logger.warning(f"Invalid repo: {e}")

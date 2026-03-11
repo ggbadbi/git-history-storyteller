@@ -1,280 +1,207 @@
 # backend/services/pydriller_service.py
 import os
 import re
+import shutil
+import subprocess
+import time
 from pathlib import Path
 from datetime import datetime, timezone
-from collections import defaultdict
-
+from typing import Optional
 from pydriller import Repository
-from config import TEMP_DIR, MAX_COMMITS, CLONE_TIMEOUT
-from models.schemas import (
-    CommitData, ModifiedFileData, ContributorSummary,
-    TagData, IngestResponse, ChangeType,
-)
+from config import TEMP_DIR, MAX_COMMITS
 from utils.logger import get_logger
-from utils.repo_cleaner import cleanup_repo
-from utils.sampling import sample_commits
 
 logger = get_logger(__name__)
 
-SEMVER_PATTERN = re.compile(
-    r"^v?\d+\.\d+(\.\d+)?([.\-]?(alpha|beta|rc|pre)\d*)?$",
-    re.IGNORECASE
-)
+COMPLEXITY_EXTENSIONS = {'.py'}
+
+SKIP_EXTENSIONS = {
+    '.png', '.jpg', '.jpeg', '.gif', '.ico', '.svg', '.webp',
+    '.woff', '.woff2', '.ttf', '.eot',
+    '.zip', '.tar', '.gz', '.lock', '.sum',
+    '.min.js', '.min.css',
+}
+
+MAX_FILES_PER_COMMIT = 15
+
+COMMIT_TYPE_PATTERNS = [
+    (re.compile(r'^(feat|feature|add|implement|new)\b', re.I), 'feat'),
+    (re.compile(r'^(fix|bug|patch|hotfix|resolve|close)\b', re.I), 'fix'),
+    (re.compile(r'^(refactor|clean|cleanup|restructure|reorganize|rename)\b', re.I), 'refactor'),
+    (re.compile(r'^(test|spec|coverage|jest|pytest)\b', re.I), 'test'),
+    (re.compile(r'^(doc|docs|documentation|readme|changelog|comment)\b', re.I), 'docs'),
+    (re.compile(r'^(perf|performance|optim|speed|cache)\b', re.I), 'perf'),
+    (re.compile(r'^(chore|ci|build|deploy|release|version|bump|deps|dependenc)\b', re.I), 'chore'),
+    (re.compile(r'^(style|format|lint|prettier)\b', re.I), 'style'),
+    (re.compile(r'^(revert)\b', re.I), 'revert'),
+]
+
+MERGE_PATTERN = re.compile(r'^merge\b', re.I)
 
 
-def extract_repo_data(repo_url: str) -> IngestResponse:
-    logger.info(f"Starting ingestion for: {repo_url}")
-    repo_name = _extract_repo_name(repo_url)
-    logger.info(f"Repo name: {repo_name}")
+def _classify_commit(msg: str) -> str:
+    if not msg:
+        return 'unknown'
+    msg = msg.strip().lower()
+    if MERGE_PATTERN.match(msg):
+        return 'chore'
+    colon_idx = msg.find(':')
+    if colon_idx > 0:
+        prefix = msg[:colon_idx].split('(')[0].strip()
+        for pattern, ctype in COMMIT_TYPE_PATTERNS:
+            if pattern.match(prefix):
+                return ctype
+    for pattern, ctype in COMMIT_TYPE_PATTERNS:
+        if pattern.match(msg):
+            return ctype
+    return 'unknown'
 
-    commits_raw = []
-    tags_found = []
-    author_stats = defaultdict(lambda: {
-        "commit_count": 0, "insertions": 0, "deletions": 0,
-        "first_commit": None, "last_commit": None, "email": "",
-    })
+
+def _safe_complexity(modified_file) -> Optional[float]:
+    try:
+        ext = Path(modified_file.filename or '').suffix.lower()
+        if ext not in COMPLEXITY_EXTENSIONS:
+            return None
+        val = modified_file.complexity
+        if val is not None and isinstance(val, (int, float)) and val >= 0:
+            return float(val)
+    except Exception:
+        pass
+    return None
+
+
+def _safe_nloc(modified_file) -> int:
+    try:
+        val = modified_file.nloc
+        return int(val) if val is not None and isinstance(val, (int, float)) else 0
+    except Exception:
+        return 0
+
+
+def _should_skip_file(filename: str) -> bool:
+    if not filename:
+        return True
+    name_lower = filename.lower()
+    for ext in SKIP_EXTENSIONS:
+        if name_lower.endswith(ext):
+            return True
+    return False
+
+
+def _force_remove(path: str):
+    """Reliably remove a directory on Windows."""
+    try:
+        shutil.rmtree(path)
+    except Exception:
+        subprocess.run(['cmd', '/c', 'rmdir', '/s', '/q', path], check=False)
+    time.sleep(0.5)
+
+
+def extract_commits(repo_url: str) -> list[dict]:
+    repo_name = repo_url.rstrip('/').split('/')[-1].replace('.git', '')
+    clone_path = os.path.join(TEMP_DIR, repo_name)
+
+    os.makedirs(TEMP_DIR, exist_ok=True)
+
+    if os.path.exists(clone_path):
+        _force_remove(clone_path)
+        logger.info(f"Removed stale clone: {clone_path}")
+
+    logger.info(f"Cloning {repo_url} → {clone_path}")
+    try:
+        result = subprocess.run(
+            ['git', 'clone', '--no-single-branch', repo_url, clone_path],
+            capture_output=True, text=True, timeout=300
+        )
+        if result.returncode != 0:
+            raise RuntimeError(f"git clone failed: {result.stderr}")
+        logger.info(f"Clone complete: {clone_path}")
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("git clone timed out after 5 minutes")
+
+    raw_commits = []
+    start_time = datetime.now()
 
     try:
-        logger.info("Traversing commits with PyDriller...")
-
-        repo_iter = Repository(
-            repo_url,
-            order="date-order",
-            only_no_merge=False,
-            include_refs=True,
-            include_remotes=False,
-            histogram_diff=False,
-        )
-
         commit_count = 0
 
-        for commit in repo_iter.traverse_commits():
+        for commit in Repository(clone_path).traverse_commits():
             commit_count += 1
 
-            if commit_count % 100 == 0:
-                logger.info(f"Processed {commit_count} commits...")
+            if commit_count > MAX_COMMITS:
+                logger.info(f"Reached MAX_COMMITS={MAX_COMMITS}, stopping early")
+                break
 
-            # ── Extract modified files ────────────────────────────────────
-            modified_files = []
-            for mf in commit.modified_files:
+            is_merge = len(commit.parents) > 1
+
+            # Use field names matching CommitData schema exactly:
+            # sha, short_sha, author_name, author_email, timestamp, message,
+            # insertions, deletions, files_changed, modified_files, commit_type
+            commit_data = {
+                'sha': commit.hash,
+                'short_sha': commit.hash[:7],
+                'message': (commit.msg or '').strip()[:200],
+                'author_name': commit.author.name or 'Unknown',
+                'author_email': commit.author.email or '',
+                'timestamp': commit.author_date.isoformat() if commit.author_date else datetime.now(timezone.utc).isoformat(),
+                'commit_type': _classify_commit(commit.msg or ''),
+                'files_changed': 0,
+                'insertions': commit.insertions or 0,
+                'deletions': commit.deletions or 0,
+                'is_merge': is_merge,
+                'modified_files': [],
+                'in_main_branch': True,
+                'branches': [],
+                'tags': [],
+            }
+
+            if not is_merge:
                 try:
-                    change_type = _map_change_type(str(mf.change_type))
+                    modified = commit.modified_files or []
+                    commit_data['files_changed'] = len(modified)
+                    file_list = []
 
-                    # Safe complexity extraction
-                    try:
-                        complexity = mf.complexity
-                    except Exception:
-                        complexity = None
+                    for mf in modified[:MAX_FILES_PER_COMMIT]:
+                        fname = mf.new_path or mf.old_path or ''
+                        if _should_skip_file(fname):
+                            continue
+                        complexity = _safe_complexity(mf)
+                        nloc = _safe_nloc(mf)
+                        file_list.append({
+                            'filename': fname,
+                            'change_type': str(mf.change_type.name) if mf.change_type else 'MODIFY',
+                            'added_lines': mf.added_lines or 0,
+                            'deleted_lines': mf.deleted_lines or 0,
+                            'complexity': complexity,
+                            'nloc': nloc,
+                        })
 
-                    try:
-                        nloc = mf.nloc
-                    except Exception:
-                        nloc = None
-
-                    try:
-                        token_count = mf.token_count
-                    except Exception:
-                        token_count = None
-
-                    modified_files.append(ModifiedFileData(
-                        filename=mf.filename or "",
-                        old_path=mf.old_path,
-                        new_path=mf.new_path,
-                        change_type=change_type,
-                        added_lines=mf.added_lines or 0,
-                        deleted_lines=mf.deleted_lines or 0,
-                        complexity=complexity,
-                        nloc=nloc,
-                        token_count=token_count,
-                    ))
+                    commit_data['modified_files'] = file_list
                 except Exception as e:
-                    logger.debug(f"Skipping file in commit {commit.hash[:7]}: {e}")
-                    continue
+                    logger.debug(f"File analysis skipped for {commit.hash[:7]}: {e}")
 
-            # ── Extract tags ──────────────────────────────────────────────
-            commit_tags = []
-            try:
-                if hasattr(commit, 'tags'):
-                    commit_tags = list(commit.tags) if commit.tags else []
-            except Exception:
-                commit_tags = []
+            raw_commits.append(commit_data)
 
-            # ── Normalize timestamp ───────────────────────────────────────
-            timestamp = commit.author_date
-            if timestamp and timestamp.tzinfo is None:
-                timestamp = timestamp.replace(tzinfo=timezone.utc)
+            if commit_count % 100 == 0:
+                elapsed = (datetime.now() - start_time).seconds
+                logger.info(f"Processed {commit_count} commits in {elapsed}s")
 
-            # ── Safe DMM metrics ──────────────────────────────────────────
-            try:
-                dmm_size = commit.dmm_unit_size
-            except Exception:
-                dmm_size = None
-            try:
-                dmm_complexity = commit.dmm_unit_complexity
-            except Exception:
-                dmm_complexity = None
-            try:
-                dmm_interfacing = commit.dmm_unit_interfacing
-            except Exception:
-                dmm_interfacing = None
-
-            # ── Build CommitData ──────────────────────────────────────────
-            commit_data = CommitData(
-                sha=commit.hash,
-                short_sha=commit.hash[:7],
-                author_name=commit.author.name or "Unknown",
-                author_email=commit.author.email or "",
-                timestamp=timestamp or datetime.now(timezone.utc),
-                message=commit.msg or "",
-                is_merge=commit.merge,
-                in_main_branch=commit.in_main_branch,
-                insertions=commit.insertions or 0,
-                deletions=commit.deletions or 0,
-                files_changed=commit.files or 0,
-                modified_files=modified_files,
-                branches=list(commit.branches) if commit.branches else [],
-                tags=commit_tags,
-                dmm_unit_size=dmm_size,
-                dmm_unit_complexity=dmm_complexity,
-                dmm_unit_interfacing=dmm_interfacing,
-            )
-            commits_raw.append(commit_data)
-
-            # ── Update author stats ───────────────────────────────────────
-            author_key = commit.author.email or commit.author.name
-            stats = author_stats[author_key]
-            stats["commit_count"] += 1
-            stats["insertions"] += commit.insertions or 0
-            stats["deletions"] += commit.deletions or 0
-            stats["email"] = commit.author.email or ""
-            stats["name"] = commit.author.name or "Unknown"
-            if stats["first_commit"] is None:
-                stats["first_commit"] = timestamp
-            stats["last_commit"] = timestamp
-
-            # ── Collect tags ──────────────────────────────────────────────
-            for tag_name in commit_tags:
-                tags_found.append(TagData(
-                    name=tag_name,
-                    commit_sha=commit.hash,
-                    date=timestamp,
-                    is_release=bool(SEMVER_PATTERN.match(tag_name)),
-                ))
-
-        logger.info(f"PyDriller traversal complete: {commit_count} commits found")
+        elapsed = (datetime.now() - start_time).seconds
+        logger.info(f"Done: {len(raw_commits)} commits in {elapsed}s")
+        return raw_commits
 
     except Exception as e:
-        logger.error(f"PyDriller failed for {repo_url}: {e}", exc_info=True)
-        raise RuntimeError(
-            f"Failed to process repository '{repo_url}'. "
-            f"Make sure it is public and accessible. Error: {str(e)}"
-        )
+        logger.error(f"PyDriller extraction failed: {e}", exc_info=True)
+        raise
 
-    if not commits_raw:
-        raise ValueError(
-            f"No commits found in repository '{repo_url}'. "
-            "The repository may be empty or inaccessible."
-        )
-
-    # Sort chronologically
-    commits_raw.sort(key=lambda c: c.timestamp)
-
-    # Sample if too large
-    if len(commits_raw) > MAX_COMMITS:
-        commits_raw = sample_commits(commits_raw, MAX_COMMITS)
-
-    # Build contributors
-    contributors = []
-    for author_key, stats in author_stats.items():
-        contributors.append(ContributorSummary(
-            name=stats.get("name", "Unknown"),
-            email=stats.get("email", ""),
-            commit_count=stats["commit_count"],
-            insertions=stats["insertions"],
-            deletions=stats["deletions"],
-            first_commit=stats["first_commit"],
-            last_commit=stats["last_commit"],
-        ))
-    contributors.sort(key=lambda c: c.commit_count, reverse=True)
-
-    total = len(commits_raw)
-    if contributors:
-        if contributors[0].commit_count / max(total, 1) > 0.30:
-            contributors[0].is_core_maintainer = True
-
-    first_date = commits_raw[0].timestamp
-    last_date = commits_raw[-1].timestamp
-    default_branch = _detect_default_branch(commits_raw)
-
-    all_branches = set()
-    for c in commits_raw:
-        all_branches.update(c.branches)
-    branches_list = sorted(list(all_branches))
-
-    logger.info(
-        f"Ingestion complete: {len(commits_raw)} commits, "
-        f"{len(contributors)} contributors, "
-        f"{len(tags_found)} tags, "
-        f"{len(branches_list)} branches"
-    )
-
-    return IngestResponse(
-        repo_name=repo_name,
-        default_branch=default_branch,
-        total_commits=len(commits_raw),
-        date_range={
-            "first": first_date.isoformat(),
-            "last": last_date.isoformat(),
-        },
-        branches=branches_list,
-        tags=tags_found,
-        contributors=contributors,
-        commits=commits_raw,
-        status="success",
-        message=f"Successfully extracted {len(commits_raw)} commits",
-    )
+    finally:
+        try:
+            if os.path.exists(clone_path):
+                _force_remove(clone_path)
+                logger.info(f"Cleaned up clone: {clone_path}")
+        except Exception as e:
+            logger.warning(f"Cleanup failed: {e}")
 
 
-def _extract_repo_name(repo_url: str) -> str:
-    url = repo_url.rstrip("/")
-    if url.endswith(".git"):
-        url = url[:-4]
-    return url.split("/")[-1]
-
-
-def _map_change_type(change_type_str: str) -> ChangeType:
-    mapping = {
-        "ModificationType.ADD": ChangeType.ADD,
-        "ModificationType.DELETE": ChangeType.DELETE,
-        "ModificationType.MODIFY": ChangeType.MODIFY,
-        "ModificationType.RENAME": ChangeType.RENAME,
-        "ModificationType.COPY": ChangeType.COPY,
-        "ADD": ChangeType.ADD,
-        "DELETE": ChangeType.DELETE,
-        "MODIFY": ChangeType.MODIFY,
-        "RENAME": ChangeType.RENAME,
-        "COPY": ChangeType.COPY,
-    }
-    return mapping.get(change_type_str, ChangeType.UNKNOWN)
-
-
-def _detect_default_branch(commits: list) -> str:
-    branch_counts = defaultdict(int)
-    for commit in commits:
-        for branch in commit.branches:
-            branch_counts[branch] += 1
-    if "main" in branch_counts:
-        return "main"
-    if "master" in branch_counts:
-        return "master"
-    if branch_counts:
-        return max(branch_counts, key=branch_counts.get)
-    return "main"
-
-
-
-
-## Also update .env
-
-MAX_COMMITS=500
+def get_repo_name(repo_url: str) -> str:
+    return repo_url.rstrip('/').split('/')[-1].replace('.git', '')
