@@ -1,0 +1,33 @@
+version: '3.9'
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: git-storyteller-backend
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      - TEMP_DIR=/tmp/git-storyteller
+      - FRONTEND_URL=http://localhost:5173
+    volumes:
+      - /tmp/git-storyteller:/tmp/git-storyteller
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: git-storyteller-frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+networks:
+  default:
+    name: git-storyteller-network

@@ -6,7 +6,7 @@ import json
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from models.schemas import NarrativeRequest
-from services.huggingface_service import generate_narrative_stream
+from services.Groq_service import generate_narrative_stream
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -16,7 +16,7 @@ router = APIRouter()
 @router.post(
     "/generate-narrative",
     summary="Generate AI narrative",
-    description="Streams documentary-style narrative from Mistral-7B via SSE."
+    description="Streams documentary-style narrative from Groq llama-3.1 via SSE."
 )
 async def generate_narrative(request: NarrativeRequest):
     logger.info(f"Narrative request for: {request.repo_name}")

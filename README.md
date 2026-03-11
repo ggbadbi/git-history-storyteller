@@ -174,7 +174,7 @@ git-history-storyteller/
 │   ├── services/
 │   │   ├── pydriller_service.py           # git clone + PyDriller commit extraction
 │   │   ├── analysis_service.py            # Orchestrates all 9 analysis engines
-│   │   ├── huggingface_service.py         # Groq AI narrative generation (streaming)
+│   │   ├── Groq_service.py         # Groq AI narrative generation (streaming)
 │   │   └── analysis/
 │   │       ├── phase_detector.py          # Groups commits into development phases
 │   │       ├── milestone_detector.py      # Auto-detects key project milestones

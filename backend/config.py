@@ -11,18 +11,18 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 ENV_FILE = BASE_DIR / ".env"
 load_dotenv(ENV_FILE)
 
-# ── HuggingFace AI Settings ──────────────────────────────────────────────────
-# Your HuggingFace API key - get free key at https://huggingface.co/settings/tokens
+# ── Groq AI Settings ──────────────────────────────────────────────────
+# Your Groq API key - get free key at https://Groq.co/settings/tokens
 GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
 
 # Model to use for narrative generation
-# Mistral-7B-Instruct-v0.3 = best free model for instruction following + long text
+# Groq llama-3.1-Instruct-v0.3 = best free model for instruction following + long text
 _MODEL_ID: str = os.getenv(
     "HF_MODEL_ID",
-    "mistralai/Mistral-7B-Instruct-v0.3"
+    "mistralai/Groq llama-3.1-Instruct-v0.3"
 )
 
-# HuggingFace Inference API base URL
+# Groq Inference API base URL
 HF_API_URL: str = f""
 
 # ── Repository Processing Settings ───────────────────────────────────────────

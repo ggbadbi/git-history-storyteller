@@ -1,0 +1,50 @@
+# ============================================================
+# STEP 1: Fix Mistral → Groq in VS Code
+# ============================================================
+# Press Ctrl+Shift+H in VS Code
+# Search:  Mistral-7B      → Replace All with: Groq llama-3.1
+# Search:  HuggingFace     → Replace All with: Groq
+# Search:  Mistral         → Replace All with: Groq llama-3.1
+# (check each match before replacing to avoid false positives)
+
+
+# ============================================================
+# STEP 2: Place new files in correct locations
+# ============================================================
+# docker-compose.yml       → git-history-storyteller/docker-compose.yml   (replace)
+# Dockerfile.backend       → git-history-storyteller/backend/Dockerfile    (new)
+# Dockerfile.frontend      → git-history-storyteller/frontend/Dockerfile   (new)
+# nginx.conf               → git-history-storyteller/frontend/nginx.conf   (new)
+# README.md                → git-history-storyteller/README.md              (replace)
+
+
+# ============================================================
+# STEP 3: Open terminal in VS Code (Ctrl+`) and run:
+# ============================================================
+
+cd C:\Users\brgur\git-history-storyteller
+
+# Stage everything
+git add -A
+
+# Commit
+git commit -m "fix: replace Mistral-7B references with Groq llama-3.1, complete Docker setup
+
+- Updated all frontend badge/label text from Mistral-7B to Groq llama-3.1
+- Filled docker-compose.yml with backend + frontend services
+- Added backend/Dockerfile (Python 3.11-slim + git + pip install)
+- Added frontend/Dockerfile (Node 18 builder + nginx alpine)
+- Added frontend/nginx.conf with /api proxy to backend service
+- Updated README.md with full requirements coverage"
+
+# Push to GitHub
+git push origin master
+
+
+# ============================================================
+# STEP 4: Verify on GitHub
+# ============================================================
+# Go to: https://github.com/yourusername/git-history-storyteller
+# Check: README renders correctly
+# Check: docker-compose.yml is no longer empty
+# Check: Dockerfile exists in backend/ and frontend/
