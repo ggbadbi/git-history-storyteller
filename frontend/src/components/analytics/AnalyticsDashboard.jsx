@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import HealthScoreCard from './HealthScoreCard'
 import KeyInsights from './KeyInsights'
 import PhaseGantt from './PhaseGantt'
@@ -9,12 +9,36 @@ import ComplexityTrendChart from './ComplexityTrendChart'
 import HotspotBubbleChart from './HotspotBubbleChart'
 import ContributionHeatmap from './ContributionHeatmap'
 
+function AnimatedCounter({ value, duration = 1000, color = '#58a6ff' }) {
+  const [display, setDisplay] = useState(0)
+  const hasRun = useRef(false)
+
+  useEffect(() => {
+    if (hasRun.current || !value) return
+    hasRun.current = true
+
+    const start = Date.now()
+    const tick = () => {
+      const progress = Math.min((Date.now() - start) / duration, 1)
+      const eased = 1 - Math.pow(1 - progress, 3)
+      setDisplay(Math.round(value * eased))
+      if (progress < 1) requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }, [value])
+
+  return (
+    <span style={{ color, fontFamily: 'monospace', fontWeight: 700 }}>
+      {display.toLocaleString()}
+    </span>
+  )
+}
+
 function AnimatedStat({ label, value, color = '#58a6ff' }) {
   return (
     <div className="card" style={{ textAlign: 'center', padding: '1.25rem' }}>
-      <div style={{ color, fontSize: '2rem', fontWeight: 700,
-        fontFamily: 'monospace', lineHeight: 1 }}>
-        {value ?? '–'}
+      <div style={{ fontSize: '2rem', lineHeight: 1 }}>
+        <AnimatedCounter value={value ?? 0} color={color} />
       </div>
       <div style={{ color: '#8b949e', fontSize: '0.8rem', marginTop: '0.4rem' }}>{label}</div>
     </div>
@@ -38,7 +62,7 @@ export default function AnalyticsDashboard({ analysisData }) {
         <AnimatedStat label="Hotspot Files"  value={analysisData.hotspots?.length} color="#f85149" />
       </div>
 
-      {/* Health score + Key insights — full width */}
+      {/* Health score + Key insights + Phase Gantt — full width */}
       <div style={{ display: 'grid', gap: '1rem', marginBottom: '1rem' }}>
         <HealthScoreCard analysisData={analysisData} />
         <KeyInsights analysisData={analysisData} />
