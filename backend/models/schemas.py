@@ -152,7 +152,7 @@ class ContributorSummary(BaseModel):
     last_commit: Optional[datetime] = None
     # Filled by ownership_analyzer.py
     primary_directories: list[str] = []
-    active_phases: list[int] = []
+    active_phases: list[str] = []
     is_core_maintainer: bool = False
     bus_factor_risk: bool = False
 
